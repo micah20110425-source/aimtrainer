@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Aim Trainer</title>
+  <style>
+    :root{--bg:#0f1724;--panel:#111827;--accent:#06b6d4;--muted:#94a3b8;--glass:rgba(255,255,255,0.04)}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;color:#e6eef6;background:linear-gradient(180deg,#071022 0%,#071b2a 60%);display:flex;align-items:center;justify-content:center}
+    .container{width:min(980px,96vw);background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:20px;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:10px;align-items:center}
+    select,input[type=number]{padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:var(--glass);color:inherit}
+    button{background:var(--accent);border:none;padding:8px 12px;border-radius:10px;color:#052026;font-weight:600;cursor:pointer}
+    .board{position:relative;height:520px;background:rgba(7,18,30,0.6);border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.02)}
+    .hud{display:flex;gap:12px;padding:10px 4px;color:var(--muted);align-items:center}
+    .stat{background:rgba(255,255,255,0.02);padding:8px 10px;border-radius:8px;min-width:88px;text-align:center}
+    .target{position:absolute;width:64px;height:64px;border-radius:50%;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(6,182,212,0.12);cursor:pointer}
+    .target .ring{width:100%;height:100%;border-radius:50%;border:6px solid rgba(255,255,255,0.12);display:grid;place-items:center}
+    .target .center{width:24px;height:24px;border-radius:50%;background:var(--accent);box-shadow:0 6px 18px rgba(6,182,212,0.2)}
+    .splash{position:absolute;pointer-events:none;border-radius:50%;transform:translate(-50%,-50%);opacity:0;transition:opacity .25s,transform .25s}
+    .menu{display:grid;grid-template-columns:1fr 180px;gap:12px;margin-bottom:12px}
+    .sidebar{background:rgba(255,255,255,0.02);padding:12px;border-radius:10px}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    footer{display:flex;justify-content:space-between;align-items:center;margin-top:10px;color:var(--muted);font-size:13px}
+    @media (max-width:720px){.menu{grid-template-columns:1fr} .board{height:60vh}}
+  </style>
+</head>
+<body>
+  <div class="container" role="application">
+    <header>
+      <h1>Aim Trainer</h1>
+      <div class="controls">
+        <button id="startBtn">Start</button>
+        <button id="resetBtn">Reset Score</button>
+      </div>
+    </header>
+
+    <div class="menu">
+      <div class="sidebar">
+        <label>Mode</label>
+        <select id="modeSelect">
+          <option value="timed">Timed (30s)</option>
+          <option value="endless">Endless (lives)</option>
+        </select>
+
+        <label>Difficulty (spawn speed)</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Hard</option>
+          <option value="insane">Insane</option>
+        </select>
+
+        <label>Target size (px)</label>
+        <input id="sizeInput" type="number" min="20" max="120" value="64" />
+
+        <label>Show crosshair</label>
+        <select id="crosshairSel"><option value="on">On</option><option value="off">Off</option></select>
+      </div>
+
+      <div>
+        <div class="hud">
+          <div class="stat"><div>Score</div><div id="score" style="font-size:18px;font-weight:700">0</div></div>
+          <div class="stat"><div>Hits</div><div id="hits">0</div></div>
+          <div class="stat"><div>Shots</div><div id="shots">0</div></div>
+          <div class="stat"><div>Accuracy</div><div id="acc">0%</div></div>
+          <div class="stat"><div>Time</div><div id="time">0.0s</div></div>
+        </div>
+
+        <div class="board" id="board" tabindex="0" aria-label="Aim training area">
+          <!-- targets and visual effects are injected here -->
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <div>Highscore: <span id="hs">0</span></div>
+      <div>Tip: Use mouse or touch. Don't click ads while testing 😉</div>
+    </footer>
+  </div>
+
+  <script>
+    // Simple Aim Trainer - single-file
+    const board = document.getElementById('board');
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const scoreEl = document.getElementById('score');
+    const hitsEl = document.getElementById('hits');
+    const shotsEl = document.getElementById('shots');
+    const accEl = document.getElementById('acc');
+    const timeEl = document.getElementById('time');
+    const hsEl = document.getElementById('hs');
+    const modeSelect = document.getElementById('modeSelect');
+    const difficulty = document.getElementById('difficulty');
+    const sizeInput = document.getElementById('sizeInput');
+    const crosshairSel = document.getElementById('crosshairSel');
+
+    let game = null;
+
+    function rand(min, max){return Math.random()*(max-min)+min}
+
+    function saveHighscore(key, score){
+      try{const k='aim-'+key; const cur = Number(localStorage.getItem(k) || 0); if(score>cur) localStorage.setItem(k,score); hsEl.textContent = localStorage.getItem(k) || 0}catch(e){}
+    }
+    function getHighscore(key){try{return Number(localStorage.getItem('aim-'+key) || 0)}catch(e){return 0}}
+
+    function createTarget(size){
+      const t = document.createElement('div');
+      t.className='target';
+      t.style.width = size+'px'; t.style.height = size+'px';
+      const ring = document.createElement('div'); ring.className='ring';
+      const center = document.createElement('div'); center.className='center';
+      ring.appendChild(center); t.appendChild(ring);
+      return t;
+    }
+
+    function showSplash(x,y,points){
+      const s = document.createElement('div'); s.className='splash'; s.style.left = x+'px'; s.style.top = y+'px'; s.style.width='40px'; s.style.height='40px'; s.style.background='radial-gradient(circle,#aaf8ff44,#66d9ec22)';
+      s.textContent = '+'+points; s.style.color='#bffaff'; s.style.fontWeight='700'; s.style.fontSize='12px'; s.style.padding='6px'; s.style.display='grid'; s.style.placeItems='center';
+      board.appendChild(s);
+      requestAnimationFrame(()=>{s.style.opacity=1; s.style.transform='translate(-50%,-50%) scale(1.3)';});
+      setTimeout(()=>{s.style.opacity=0; s.style.transform='translate(-50%,-50%) scale(1)';},300);
+      setTimeout(()=>s.remove(),700);
+    }
+
+    function setupCrosshair(){
+      let ch = document.getElementById('crosshair');
+      if(crosshairSel.value==='off'){ if(ch) ch.remove(); return }
+      if(!ch){ ch = document.createElement('div'); ch.id='crosshair'; ch.style.position='absolute'; ch.style.width='24px'; ch.style.height='24px'; ch.style.pointerEvents='none'; ch.style.left='0'; ch.style.top='0'; ch.style.transform='translate(-50%,-50%)'; ch.style.zIndex=9999; ch.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="5" stroke="#06b6d4" stroke-width="1.6"/><path d="M12 0v4M12 20v4M0 12h4M20 12h4" stroke="#06b6d4" stroke-width="1.6" stroke-linecap="round"/></svg>';
+        board.appendChild(ch);
+        board.addEventListener('pointermove',(e)=>{ ch.style.left = e.offsetX+'px'; ch.style.top = e.offsetY+'px'; });
+      }
+    }
+
+    function makeGame(){
+      let state = {
+        running:false, score:0, hits:0, shots:0, time:0, interval:null, mode:'timed', timer:30, lives:3, spawnRate:900, targetSize:64, activeTarget:null
+      };
+
+      function updateUI(){ scoreEl.textContent = state.score; hitsEl.textContent = state.hits; shotsEl.textContent = state.shots; accEl.textContent = state.shots? Math.round(state.hits/state.shots*100)+'%':'0%'; timeEl.textContent = state.mode==='timed'? state.time.toFixed(1)+'s' : '—'; }
+
+      function placeTarget(){
+        if(state.activeTarget) state.activeTarget.remove();
+        const size = state.targetSize; const t = createTarget(size);
+        const pad = 10 + size/2; const w = board.clientWidth; const h = board.clientHeight;
+        let x = rand(pad, w-pad); let y = rand(pad, h-pad);
+        t.style.left = x+'px'; t.style.top = y+'px';
+        t.dataset.spawn = Date.now();
+        t.addEventListener('pointerdown', (e)=>{
+          e.stopPropagation();
+          state.hits++; state.shots++; state.score += Math.round(100 * (1 + (state.mode==='timed'?0:0)));
+          updateUI(); showSplash(x,y,100);
+          // quick respawn
+          placeTarget();
+        });
+        board.appendChild(t); state.activeTarget = t;
+      }
+
+      function missShot(x,y){ state.shots++; updateUI(); showSplash(x,y,0); }
+
+      function start(){
+        if(state.running) return; state.running=true; state.score=0; state.hits=0; state.shots=0; state.time = state.mode==='timed'? state.timer:0; updateUI();
+        placeTarget();
+        const startT = performance.now();
+        // spawn loop adjusts according to difficulty
+        state.interval = setInterval(()=>{
+          // respawn target occasionally to force movement
+          if(state.activeTarget) state.activeTarget.remove(); placeTarget();
+        }, state.spawnRate);
+
+        // timer for timed mode
+        if(state.mode==='timed'){
+          const tick = setInterval(()=>{
+            state.time -= 0.1; if(state.time<=0){ state.time=0; stop(); clearInterval(tick);} updateUI(); },100);
+        }
+      }
+
+      function stop(){ if(!state.running) return; state.running=false; clearInterval(state.interval); if(state.activeTarget) state.activeTarget.remove(); state.activeTarget=null; updateUI();
+        // save highscore
+        const key = state.mode + '-' + difficulty.value + '-' + sizeInput.value;
+        saveHighscore(key, state.score);
+      }
+
+      function resetHighscore(){ const key = modeSelect.value + '-' + difficulty.value + '-' + sizeInput.value; localStorage.removeItem('aim-'+key); hsEl.textContent = getHighscore(key); }
+
+      function setOptions(){ state.mode = modeSelect.value; state.targetSize = Number(sizeInput.value);
+        // spawn rates by difficulty
+        const map = {easy:1300, normal:900, hard:600, insane:350}; state.spawnRate = map[difficulty.value] || 900; state.timer = state.mode==='timed'?30:0; }
+
+      function clickBoard(e){ // miss detection
+        if(!state.running) return; const rect = board.getBoundingClientRect(); const x = e.clientX - rect.left; const y = e.clientY - rect.top; // if user didn't click target
+        // check if click hit target
+        const hit = state.activeTarget && state.activeTarget.contains(e.target);
+        if(!hit) missShot(x,y);
+      }
+
+      board.addEventListener('pointerdown', clickBoard);
+
+      return {start,stop,setOptions,resetHighscore,updateUI, state};
+    }
+
+    function applySettingsToUI(){ // show hs
+      const key = modeSelect.value + '-' + difficulty.value + '-' + sizeInput.value; hsEl.textContent = getHighscore(key);
+    }
+
+    startBtn.addEventListener('click', ()=>{
+      if(!game){ game = makeGame(); }
+      if(startBtn.textContent === 'Start'){
+        game.setOptions(); applySettingsToUI(); setupCrosshair(); game.start(); startBtn.textContent='Stop';
+      } else { game.stop(); startBtn.textContent='Start'; }
+    });
+
+    resetBtn.addEventListener('click', ()=>{ if(!game) game = makeGame(); game.resetHighscore(); alert('Highscore reset for current settings.'); });
+
+    // update hs when settings change
+    modeSelect.addEventListener('change', applySettingsToUI);
+    difficulty.addEventListener('change', applySettingsToUI);
+    sizeInput.addEventListener('change', applySettingsToUI);
+    crosshairSel.addEventListener('change', setupCrosshair);
+
+    // init
+    applySettingsToUI(); setupCrosshair();
+
+    // keyboard: space to start/stop
+    document.addEventListener('keydown',(e)=>{ if(e.code==='Space'){ e.preventDefault(); startBtn.click(); } });
+
+  </script>
+</body>
+</html>
